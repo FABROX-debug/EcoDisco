@@ -1,47 +1,51 @@
-import java.io.*;
-import java.nio.file.*;
-import java.nio.channels.FileChannel;
-import java.awt.*;
-import javax.swing.*;
-
 public class EcoDisco {
-    final Path raiz;
-    EcoDisco(Path p){raiz=p;}
-    Path actual()throws IOException{
-        Path puntero=raiz.resolve("ACTUAL");
-        if(!Files.exists(puntero))throw new IOException("Primero pulse Cargar");
-        String nombre=Files.readString(puntero);
-        if(!nombre.matches("gen-[0-9]+"))throw new IOException("Versión desconocida");
+    final Ruta raiz;
+    EcoDisco(Ruta p){raiz=p;}
+    // Si una interrupción deja sólo la copia de respaldo, se lee esa versión.
+    Ruta puntero(){
+        Ruta a=raiz.resolve("ACTUAL");
+        return a.existe()?a:raiz.resolve("ANTERIOR");
+    }
+    Ruta actual()throws Exception{
+        if(!puntero().existe())throw new Exception("Primero pulse Cargar");
+        String nombre=puntero().leer().trim();
+        String[] partes=Texto.separar(nombre,'-');
+        if(partes.length!=3||!partes[0].equals("gen"))throw new Exception("Versión inválida");
+        Texto.natural(partes[1]);Texto.natural(partes[2]);
         return raiz.resolve(nombre);
+    }
+    void publicar(Ruta nuevo)throws Exception{
+        Ruta tmp=raiz.resolve("siguiente.tmp"),a=raiz.resolve("ACTUAL"),b=raiz.resolve("ANTERIOR");
+        try(Disco out=Indice.salida(tmp)){out.write(nuevo.nombre());}
+        if(a.existe()){b.borrar();a.renombrar(b);}
+        try{tmp.renombrar(a);}
+        catch(Exception e){if(b.existe())b.renombrar(a);throw e;}
     }
     // Publicar sólo después de cerrar los archivos y completar los cuatro índices.
     String ejecutar(String orden,int h,String... a)throws Exception{
         return ejecutarVersion(null,orden,h,a);
     }
-    synchronized String ejecutarVersion(Path version,String orden,int h,String... a)throws Exception{
-        Files.createDirectories(raiz);
-        try(var canal=FileChannel.open(raiz.resolve("control.lock"),StandardOpenOption.WRITE,StandardOpenOption.CREATE);
-            var bloqueo=canal.tryLock()){
-            if(bloqueo==null)throw new IOException("Repositorio ocupado");
+    synchronized String ejecutarVersion(Ruta version,String orden,int h,String... a)throws Exception{
+        try(var bloqueo=raiz.bloquear()){
             long t=System.nanoTime();
-            Path anterior=Files.exists(raiz.resolve("ACTUAL"))?actual():null;
+            Ruta anterior=puntero().existe()?actual():null;
             if(version!=null && !version.equals(anterior))
-                throw new IOException("Los datos cambiaron. Actualiza la consulta antes de continuar.");
+                throw new Exception("Los datos cambiaron. Actualiza la consulta antes de continuar.");
             if(orden.equals("buscar")){
                 StringBuilder sb=new StringBuilder();
                 Motor.buscar(actual(),a[0],a[1],a[2],sb);
                 return sb.toString();
             }
-            if(orden.equals("estado"))return actual()+"\n"+Files.readString(actual().resolve("repositorio.meta"));
-            Path nuevo=Files.createTempDirectory(raiz,"gen-");
+            if(orden.equals("estado"))return actual()+"\n"+actual().resolve("repositorio.meta").leer();
+            Ruta nuevo=raiz.temporal("gen-");
             boolean publicado=false;
             try{
                 switch(orden){
-                    case "cargar" -> Motor.cargar(nuevo,Integer.parseInt(a[0]),h);
+                    case "cargar" -> Motor.cargar(nuevo,Texto.entero(a[0]),h);
                     case "pack" -> Motor.pack(actual(),nuevo,h);
                     case "index","alta","baja","editar" -> {
-                        Path base=actual();
-                        for(int i=0;i<Motor.N;i++)Files.copy(Motor.dat(base,i),Motor.dat(nuevo,i));
+                        Ruta base=actual();
+                        for(int i=0;i<Motor.N;i++)Disco.copiar(Motor.dat(base,i),Motor.dat(nuevo,i));
                         if(!orden.equals("index"))cambiar(nuevo,orden,a);
                     }
                     default -> throw new IllegalArgumentException("Operación desconocida");
@@ -49,26 +53,24 @@ public class EcoDisco {
                 long preparado=System.nanoTime();
                 long[] r=Motor.index(nuevo,h);
                 long fin=System.nanoTime();
-                Path temp=raiz.resolve("siguiente.tmp");
-                Files.writeString(temp,nuevo.getFileName().toString());
-                Files.move(temp,raiz.resolve("ACTUAL"),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+                publicar(nuevo);
                 publicado=true;
                 String aviso="";
-                if(anterior!=null)try{Medir.borrar(anterior);}catch(IOException ex){aviso="Versión anterior pendiente de limpieza.\n";}
+                if(anterior!=null)try{raiz.resolve("ANTERIOR").borrar();anterior.borrar();}catch(Exception ex){aviso="Versión anterior pendiente de limpieza.\n";}
                 return aviso+orden+" | "+h+" hilos | preparación o copia: "+(preparado-t)/1000000+
                     " ms | INDEX: "+(fin-preparado)/1000000+" ms\nActivos: "+r[0]+"   Bajas: "+r[1]+"   Datos: "+r[2]+" bytes\n";
-            }finally{if(!publicado)Medir.borrar(nuevo);}
+            }finally{if(!publicado)nuevo.borrar();}
         }
     }
-    static void cambiar(Path p,String op,String[] a)throws Exception{
+    static void cambiar(Ruta p,String op,String[] a)throws Exception{
         int i=Motor.codigo(Motor.sitios,a[0]);
-        try(var f=new RandomAccessFile(Motor.dat(p,i).toFile(),"rw")){
+        try(var f=new Disco(Motor.dat(p,i),"rw")){
             if(!op.equals("alta")){
-                long objetivo=Long.parseLong(a[1]);
+                long objetivo=Texto.natural(a[1]);
                 // No se admite un desplazamiento que caiga dentro de un registro.
                 while(f.getFilePointer()<objetivo && f.getFilePointer()<f.length())Motor.Fila.leer(f);
                 if(f.getFilePointer()!=objetivo||objetivo>=f.length()||Motor.Fila.leer(f).baja())
-                    throw new IOException("Posición inválida o dada de baja");
+                    throw new Exception("Posición inválida o dada de baja");
                 f.seek(objetivo);f.writeByte(1);
             }
             if(!op.equals("baja")){
@@ -82,15 +84,16 @@ public class EcoDisco {
     static final String ayuda="cargar 2524608 | estado | index | pack | buscar * fecha 20130301\n"+
         "alta Dongsi 20170301 8 PM10 12.5 | baja Dongsi 0 | editar Dongsi 0 20170301 8 PM10 9";
     String comando(String linea,int h)throws Exception{
-        String[] s=linea.trim().split("\\s+");
+        String[] s=Texto.separar(linea.trim(),' ');
         String[] a=new String[s.length-1];
         for(int i=1;i<s.length;i++)a[i-1]=s[i];
         return ejecutar(s[0],h,a);
     }
-    void ventana(){ new PanelEco(this).mostrar(); }
+    
+    static String unir(String[] a){String r=a[0];for(int i=1;i<a.length;i++)r+=" "+a[i];return r;}
     public static void main(String[] args)throws Exception{
-        EcoDisco app=new EcoDisco(Path.of("repositorio"));
-        if(args.length==0)SwingUtilities.invokeLater(app::ventana);
-        else System.out.print(app.comando(String.join(" ",args),Integer.getInteger("hilos",4)));
+        EcoDisco app=new EcoDisco(new Ruta("repositorio"));
+        if(args.length==0)PanelEco.abrir(app);
+        else System.out.print(app.comando(unir(args),Texto.entero(System.getProperty("hilos","4"))));
     }
 }

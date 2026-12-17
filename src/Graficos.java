@@ -1,34 +1,34 @@
 import java.awt.*;
 import java.awt.image.BufferedImage;
 import javax.imageio.ImageIO;
-import java.nio.file.*;
-import java.util.Locale;
 
 // Lee las tres repeticiones del protocolo de Medir y calcula su mediana.
 public class Graficos {
     static double med(double[] a){
         double x=a[0],y=a[1],z=a[2];
-        return Math.max(Math.min(x,y),Math.min(Math.max(x,y),z));
+        if(x>y){double aux=x;x=y;y=aux;}
+        if(y>z)y=z;
+        return x>y?x:y;
     }
     static final String[] op={"INDEX","PACK","REINDEX","PACK+REINDEX"};
     static final int[] tamanos={100000,1000000,2524608};
     public static void main(String[] args)throws Exception{
-        Path p=Path.of(args.length==0?"mediciones":args[0]);
+        Ruta p=new Ruta(args.length==0?"mediciones":args[0]);
         double[][][][] tiempos=new double[3][4][4][3];
-        for(String linea:Files.readAllLines(p.resolve("tiempos.csv"))){
+        for(String linea:p.resolve("tiempos.csv").lineas()){
             if(linea.startsWith("registros"))continue;
-            String[] a=linea.split(",");
-            int n=Integer.parseInt(a[0]),t=n==100000?0:n==1000000?1:2;
-            int k=Motor.codigo(op,a[3]),h=Integer.numberOfTrailingZeros(Integer.parseInt(a[2]));
-            int r=Integer.parseInt(a[1])-1;
-            tiempos[t][k][h][r]=Double.parseDouble(a[4]);
-            if(k>0)tiempos[t][3][h][r]+=Double.parseDouble(a[4]);
+            String[] a=Texto.separar(linea,',');
+            int n=Texto.entero(a[0]),t=n==100000?0:n==1000000?1:2;
+            int k=Motor.codigo(op,a[3]),h=Motor.codigo(new String[]{"1","2","4","8"},a[2]);
+            int r=Texto.entero(a[1])-1;
+            tiempos[t][k][h][r]=Texto.decimal(a[4])/10000.0;
+            if(k>0)tiempos[t][3][h][r]+=Texto.decimal(a[4])/10000.0;
         }
-        try(var out=Files.newBufferedWriter(p.resolve("resumen.csv"))){
+        try(var out=Indice.salida(p.resolve("resumen.csv"))){
             out.write("registros,operacion,hilos,mediana_ms,aceleracion,eficiencia_pct\n");
             for(int t=0;t<3;t++)for(int k=0;k<4;k++)for(int j=0;j<4;j++){
                 double v=med(tiempos[t][k][j]),s=med(tiempos[t][k][0])/v;
-                out.write(String.format(Locale.ROOT,"%d,%s,%d,%.3f,%.4f,%.2f%n",tamanos[t],op[k],1<<j,v,s,100*s/(1<<j)));
+                out.println(tamanos[t]+","+op[k]+","+(1<<j)+","+Texto.fijo(v,3)+","+Texto.fijo(s,4)+","+Texto.fijo(100*s/(1<<j),2));
             }
         }
         for(int t=0;t<3;t++){

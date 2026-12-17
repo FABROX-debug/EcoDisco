@@ -1,3 +1,5 @@
+OK  Año bisiesto
+OK  Conversión decimal
 OK  Vacío y búsqueda sin resultados
 OK  Alta y cuatro decimales
 OK  Edición y exclusión lógica

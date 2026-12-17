@@ -1,16 +1,13 @@
-import java.io.*;
-import java.nio.file.*;
-
 // Una entrada de 8 bytes: clave con signo y desplazamiento sin signo.
 final class Indice {
     static final int BLOQUE=32768;
     final long[] a=new long[BLOQUE], tmp=new long[BLOQUE];
-    final Path destino;
+    final Ruta destino;
     int n,partes;
-    Indice(Path p){destino=p;}
-    Path parte(int i){return destino.resolveSibling(destino.getFileName()+"."+i+".tmp");}
-    void agregar(int clave,long pos)throws IOException{
-        if(pos<0 || pos>0xffffffffL) throw new IOException("Partición demasiado grande");
+    Indice(Ruta p){destino=p;}
+    Ruta parte(int i){return new Ruta(destino+"."+i+".tmp");}
+    void agregar(int clave,long pos)throws Exception{
+        if(pos<0 || pos>0xffffffffL) throw new Exception("Partición demasiado grande");
         a[n++]=((long)clave<<32)|pos;
         if(n==BLOQUE) volcar();
     }
@@ -23,13 +20,9 @@ final class Indice {
         for(int k=l;k<r;k++) tmp[k]=(i<m && (j==r || a[i]<=a[j]))?a[i++]:a[j++];
         for(int k=l;k<r;k++) a[k]=tmp[k];
     }
-    static DataOutputStream salida(Path p)throws IOException{
-        return new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(p),65536));
-    }
-    static DataInputStream entrada(Path p)throws IOException{
-        return new DataInputStream(new BufferedInputStream(Files.newInputStream(p),65536));
-    }
-    void volcar()throws IOException{
+    static Disco salida(Ruta p)throws Exception{return new Disco(p,"w");}
+    static Disco entrada(Ruta p)throws Exception{return new Disco(p,"r");}
+    void volcar()throws Exception{
         if(n==0)return;
         ordenar(0,n);
         try(var out=salida(parte(partes++))){
@@ -38,14 +31,14 @@ final class Indice {
         n=0;
     }
     // Mezcla externa. La fuente completa genera hasta siete tramos por índice.
-    void terminar()throws IOException{
+    void terminar()throws Exception{
         volcar();
-        DataInputStream[] in=new DataInputStream[partes];
+        Disco[] in=new Disco[partes];
         long[] cabeza=new long[partes], quedan=new long[partes];
         try(var out=salida(destino)){
             for(int i=0;i<partes;i++){
                 in[i]=entrada(parte(i));
-                quedan[i]=Files.size(parte(i))/8;
+                quedan[i]=parte(i).bytes()/8;
                 cabeza[i]=in[i].readLong();
             }
             while(true){
@@ -59,9 +52,9 @@ final class Indice {
         } finally {
             for(var f:in)if(f!=null)f.close();
         }
-        for(int i=0;i<partes;i++) Files.delete(parte(i));
+        for(int i=0;i<partes;i++) parte(i).borrar();
     }
-    static long limite(RandomAccessFile f,long clave)throws IOException{
+    static long limite(Disco f,long clave)throws Exception{
         long l=0,r=f.length()/8;
         while(l<r){
             long m=(l+r)>>>1;

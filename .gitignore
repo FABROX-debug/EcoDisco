@@ -1,0 +1,13 @@
+/repositorio/
+/mediciones/
+/clases/
+/ensayo-*/
+/prueba-*/
+*.class
+*.tmp
+*.log
+.env
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

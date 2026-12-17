@@ -1,0 +1,7 @@
+* text=auto
+*.java text eol=lf
+*.md text eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.png binary
+datos/*.csv -text

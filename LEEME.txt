@@ -1,0 +1,59 @@
+EcoDisco   /   Guía de uso y sustentación
+Programación Paralela y Concurrente, Ingeniería de Software, UNMSM
+
+INICIO EN WINDOWS
+1. Extraer el ZIP completo a una carpeta local con permiso de escritura. Reservar 1 GB libre.
+2. Usar JDK 17 o posterior con escritorio. Probado en Windows 11 Pro, Temurin 21.
+3. Abrir INICIAR.bat. Para recompilar desde src, usar COMPILAR.bat.
+4. Elige 8 hilos. Pulsa Cargar datos y selecciona 2 524 608 registros. Cada carga reemplaza los cambios locales. Si ya ves lecturas, puedes consultarlas sin recargar.
+5. En Mediciones selecciona Todas las estaciones, Fecha y 01/03/2013. Pulsa Buscar. Hay 1 664 coincidencias con los datos originales. Usa Anterior y Siguiente para cambiar de página.
+6. Para crear un registro usa Nueva lectura. Prueba con Dongsi, 01/03/2017, hora 8, PM10 y valor 12,5. Selecciona una fila para Editar o Dar de baja. También puedes hacer doble clic para editar. Una baja se oculta de las consultas hasta que Compactar la elimina del disco.
+7. Abre Estaciones para ver el detalle por archivo. Doble clic sobre una estación abre sus lecturas de PM2.5. Indexar ejecuta INDEX. Compactar ejecuta PACK y reconstruye los índices. El botón se desactiva cuando no hay bajas.
+8. Actividad muestra los tiempos de esta sesión. Rendimiento muestra gráficos del experimento de referencia para tres volúmenes. El tiempo total de la interfaz incluye la actualización de la tabla.
+9. PRUEBAS.bat ejecuta los controles en un espacio temporal. MEDIR.bat ejecuta 36 ensayos y escribe CSV y gráficos en mediciones. Los resultados iniciales están en resultados.
+No cerrar el proceso durante la escritura. El directorio de trabajo debe admitir reemplazo atómico local.
+En consola usar todas en lugar del asterisco para evitar que Java lo expanda como nombres de archivo. En otra plataforma abrir un terminal en EcoDisco y ejecutar java -Xmx256m -jar EcoDisco.jar
+Para ejecutar sin interfaz usar java -Xmx256m -Dhilos=4 -jar EcoDisco.jar seguido de un comando.
+Ejemplo: java -Xmx256m -Dhilos=4 -jar EcoDisco.jar buscar Dongsi fecha 20130301
+
+COMANDOS OPCIONALES PARA TERMINAL (sin interfaz gráfica)
+cargar 100000
+estado
+buscar todas tipo PM2.5
+buscar Dongsi hora 8
+buscar Dongsi valor 12.5
+alta Dongsi 20170301 8 PM10 12.5
+buscar Dongsi fecha 20170301
+editar Dongsi POS 20170301 9 PM10 15.25
+baja Dongsi POS
+pack
+index
+
+POS es el número después de @ en una búsqueda reciente, sin el símbolo. Consultar de nuevo después de editar o compactar. Las posiciones físicas pueden reutilizarse. Antes de una baja, comprobar estación, registro y posición. El alta de ejemplo usa una fecha fuera del periodo para distinguirla de los datos fuente. Los cambios afectan solo la copia de trabajo. Cada cambio reconstruye los índices. El programa acepta una consulta por igualdad a la vez. Para cifras decimales usar punto y hasta cuatro decimales.
+El botón Indexar incluye una copia previa separada en el registro de tiempos. El banco de pruebas cronometra sólo el algoritmo. Para recuperar el estado inicial, volver a cargar.
+
+SUSTENTACIÓN SUGERIDA PARA CUATRO PERSONAS (8 MINUTOS)
+1. Caso y datos (1,5 min). Abrir un CSV. Una fila por estación y hora contiene seis campos de contaminantes. NA representa ausencia, no una concentración cero. Mostrar Estaciones.
+2. Concurrencia (2 min). Abrir Cola.java. Explicar poner, sacar, espera con while y liberación del monitor antes de acceder al disco. Cada tarea procesa una estación.
+3. Archivos (2,5 min). Mostrar la búsqueda, los .idx y PACK. Tomar capturas del primer recuento, de Estaciones después y de la misma búsqueda. Si se desea, añadir una lectura de prueba al final y darla de baja.
+4. Experimentos (2 min). Mostrar resultados/grafico-2524608.png y resumen.csv. Distinguir la copia, la reconstrucción y la suma por repetición. Comentar límites.
+
+PREGUNTAS DE DEFENSA
+¿Por qué no ordenar el archivo de datos? Un solo archivo admite varios órdenes mediante referencias. Se conserva el orden de recepción.
+¿Por qué dos búsquedas binarias? Una localiza el inicio y otra el final de la clave. Su diferencia cuenta todos los duplicados.
+¿Para qué sirve la cola? Limita el trabajo pendiente. El productor espera si hay cuatro tareas en cola y los consumidores esperan si está vacía y sigue abierta.
+¿Dónde está el semáforo? La implementación usa un monitor propio con contador y condiciones de lleno y vacío. No necesita un objeto Semaphore independiente.
+¿Qué sucede si falla un hilo? El monitor despierta a los demás y propaga el error. La aplicación publica sólo una generación terminada.
+¿Por qué ocho hilos no multiplican por ocho el rendimiento? Hay doce tareas, con reparto desigual, sincronización y acceso compartido al almacenamiento. Son causas posibles, no aisladas por el ensayo.
+¿Los datos son en vivo? Es una reproducción histórica de mediciones de una red ambiental. No hay conexión a equipos físicos.
+¿El trabajo se hace en disco? Sí. Los registros e índices persisten. El ordenamiento utiliza bloques en RAM y temporales en disco. El sistema operativo puede mantener datos en caché.
+
+FUENTE
+Chen, S. (2017). Beijing Multi-Site Air Quality. UCI Machine Learning Repository.
+https://doi.org/10.24432/C5RK5G
+Licencia CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Se incluyen los 12 CSV originales de PRSA2017_Data_20130301-20170228.zip sin cambios. EcoDisco transforma los seis campos de contaminantes al cargar. Los campos meteorológicos no forman parte de esta versión.
+Artículo de contexto (resumen de HAL): https://hal.science/hal-04686419v1
+El motor usa exclusivamente componentes del JDK. El programa no requiere red, servicios externos, Maven ni base de datos.
+
+

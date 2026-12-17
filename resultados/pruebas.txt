@@ -1,0 +1,12 @@
+OK  Vacío y búsqueda sin resultados
+OK  Alta y cuatro decimales
+OK  Edición y exclusión lógica
+OK  Reubicación tras PACK
+OK  Posición inválida conserva la generación anterior
+OK  Todas las filas dadas de baja
+OK  48 índices ordenados con cada posición activa exactamente una vez
+Fecha 20130301: 1664
+OK  Valores repetidos e inexistentes
+OK  Consulta estable y tamaño tras PACK
+OK  PACK sin bajas e identidad binaria con un hilo
+OK  Propagación de fallo del consumidor sin bloqueo

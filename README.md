@@ -1,74 +1,41 @@
-# EcoDisco
+# EcoDisco · Implementación manual en Java
 
-Aplicación de escritorio en Java para consultar y compactar mediciones históricas de calidad del aire de 12 estaciones de Beijing. Trabaja con archivos binarios en disco y distribuye el procesamiento entre hilos mediante una cola circular propia.
-
-**Programación Concurrente y Paralela · UNMSM · Grupo 3**
+Esta edición trabaja con archivos locales y no necesita dependencias de terceros. Descomprime el ZIP en una carpeta independiente. Usa JDK 17 o superior y deja 1 GB libre para las pruebas.
 
 ## Inicio rápido
+1. Para compilar abre COMPILAR.bat. Para usar el ejecutable incluido abre INICIAR.bat.
+2. Elige 4 hilos, Cargar datos y 2 524 608 registros. Recargar reemplaza los cambios de la copia de trabajo. Nunca combines el directorio repositorio con otra edición.
+3. En Mediciones busca Todas las estaciones por Fecha con 01/03/2013. Aparecen 1 664 coincidencias.
+4. Indexar reconstruye 48 índices. Compactar retira las 70 303 bajas, libera 1 195 151 bytes y vuelve a indexar. La misma consulta debe conservar su total.
+5. En Actividad, Min:seg mide tiempo desde el inicio de la sesión. Rendimiento lee los gráficos de resultados.
+6. Para probar los cambios, agrega una lectura de Dongsi, 01/03/2017, 8 h, PM10 y 12,5. Edita el valor, da de baja la lectura y compacta de nuevo.
 
-Necesitas un JDK 17 o superior con entorno gráfico y aproximadamente 1 GB libre para ejecutar los experimentos. El proyecto incluye los CSV y funciona sin conexión a Internet ni dependencias externas.
+## Límites de la consigna
+El código usa Java y necesita la JVM. Fuera de la interfaz, los únicos imports explícitos son java.io.File y java.io.RandomAccessFile, en Disco.java. Deben estar permitidas las operaciones básicas de disco y las primitivas de ejecución de hilos. Si se prohíbe incluso java.io, esta edición no satisface esa interpretación literal.
 
-En Windows, abre `INICIAR.bat`. Para reconstruir el ejecutable desde el código fuente, ejecuta primero `COMPILAR.bat`.
+- Disco.java usa File para nombres, directorios, bloqueo por archivo y publicación por renombrado. RandomAccessFile abre, lee, escribe y posiciona el cursor. La aplicación implementa los búferes, la codificación de enteros por desplazamientos, lectura de líneas, copia y comparación byte a byte.
+- Texto.java separa las 18 columnas de los CSV PRSA, convierte números a escala entera y valida el calendario. Solo admite el formato de estos archivos, sin comas internas ni campos multilínea.
+- Cola.java usa un arreglo circular propio. Thread, synchronized, wait, notifyAll y join permiten coordinar a los trabajadores. No usa colecciones concurrentes, semáforos de biblioteca ni ejecutores.
+- Motor.java e Indice.java implementan INDEX, PACK, búsqueda binaria, ordenamiento por mezcla y fusión externa de bloques. La información numérica se guarda en caracteres ASCII. Cada índice registra clave y posición.
+- EcoDisco.java coordina la publicación. Con el bloqueo adquirido, guarda el puntero previo como ANTERIOR antes de renombrar el nuevo. No es una transacción de base de datos. Una interrupción forzada puede dejar ocupado.lock. Solo si todos los procesos de esta copia están cerrados, retira ese archivo de bloqueo para volver a abrirla.
+- PanelEco.java y Graficos.java emplean Swing, AWT e ImageIO para interfaz y gráficos.
+- Medir.java usa System.nanoTime(). Graficos.java calcula la mediana, aceleración y eficiencia manualmente. No se emplean API de administración de CPU ni de memoria. Los resultados del informe anterior corresponden a otra versión.
 
-Desde una terminal situada en la raíz del proyecto también puedes ejecutar:
+## Reproducción y auditoría
+PRUEBAS.bat ejecuta pruebas en un directorio temporal. MEDIR.bat realiza 36 ensayos, guarda 108 mediciones de fase y sus gráficos en mediciones. El directorio resultados contiene la corrida de referencia de esta edición. Para cada repetición se suman los tiempos de copia y reconstrucción antes de hallar la mediana del ciclo completo.
 
-```sh
-java -Xmx256m -jar EcoDisco.jar
-```
+Comandos desde la raíz:
 
-## Demostración
+    javac --release 17 -encoding UTF-8 -d clases src/*.java
+    jar --create --file EcoDisco.jar --main-class EcoDisco -C clases .
+    java -Xmx256m -cp EcoDisco.jar Pruebas
+    java -Xmx256m -jar EcoDisco.jar
+    jdeps --list-deps EcoDisco.jar
 
-1. Selecciona **4 hilos** y pulsa **Cargar datos**. Elige **2 524 608 registros**. Esta acción sustituye la copia de trabajo y conserva los CSV originales.
-2. En **Mediciones**, selecciona **Todas las estaciones**, **Fecha** y `01/03/2013`. Pulsa **Buscar**. La consulta devuelve 1 664 coincidencias, con 20 resultados por página.
-3. Abre **Estaciones** y revisa los archivos. El conjunto inicial contiene 2 454 305 lecturas activas y 70 303 campos sin medición marcados como bajas.
-4. Pulsa **Indexar** para reconstruir los índices. Luego pulsa **Compactar** y confirma. Se liberan 1 195 151 bytes y quedan cero bajas pendientes.
-5. Repite la búsqueda. El total debe seguir siendo 1 664. **Actividad** muestra los tiempos de tu sesión y **Rendimiento** presenta los experimentos de referencia.
+La última orden debe listar solo java.base y java.desktop. Las herramientas del JDK para compilar o inspeccionar el JAR no participan en los algoritmos.
 
-Para practicar altas, usa **Nueva lectura**. Selecciona una fila para editarla o darla de baja. Tras compactar, vuelve a consultar las posiciones físicas.
-
-## Cómo funciona
-
-- [Cola.java](src/Cola.java) coordina un productor y varios consumidores con un anillo de cuatro posiciones, `synchronized`, `wait()` y `notifyAll()`. Cada tarea procesa una estación.
-- [Motor.java](src/Motor.java) almacena registros de longitud variable y gestiona INDEX y PACK. Cada archivo tiene índices por fecha, hora, contaminante y concentración.
-- [Indice.java](src/Indice.java) ordena bloques de 32 768 entradas, mezcla los tramos en disco y usa búsqueda binaria para localizar coincidencias.
-- [EcoDisco.java](src/EcoDisco.java) publica la nueva versión después de reconstruir los índices. [PanelEco.java](src/PanelEco.java) implementa la interfaz Swing.
-
-## Compilación y pruebas
-
-Desde la raíz del proyecto, con el JDK en el PATH:
-
-```sh
-javac --release 17 -encoding UTF-8 -d clases src/*.java
-jar --create --file EcoDisco.jar --main-class EcoDisco -C clases .
-java -Xmx256m -cp EcoDisco.jar Pruebas
-```
-
-En Windows también puedes usar `PRUEBAS.bat`. Las pruebas usan un directorio temporal y verifican la integridad de los 48 índices, el resultado de las búsquedas, las actualizaciones y el manejo de errores.
-
-## Rendimiento
-
-Ejecuta `MEDIR.bat` o los siguientes comandos para repetir los experimentos. Los archivos nuevos se escriben en `mediciones/`. Los resultados de referencia están en [resultados/](resultados/).
-
-```sh
-java -Xmx256m -cp EcoDisco.jar Medir
-java -cp EcoDisco.jar Graficos
-```
-
-Medianas de tres ejecuciones en milisegundos con 2 524 608 registros, Ryzen 7 5700X, Windows 11 Pro y Java 21.
-
-| Hilos | INDEX | PACK (copia) | PACK con reindexación |
-| ---: | ---: | ---: | ---: |
-| 1 | 1 249,404 | 449,505 | 1 640,356 |
-| 2 | 837,481 | 303,711 | 1 102,967 |
-| 4 | 434,382 | 175,830 | 629,210 |
-| 8 | 331,077 | 117,810 | 441,709 |
-
-![Tiempo y aceleración de INDEX y PACK](resultados/grafico-2524608.png)
-
-El ciclo completo suma la copia y la reconstrucción dentro de cada repetición antes de calcular la mediana. Los tiempos varían con el equipo y la caché del sistema operativo.
-
-## Datos y licencia
-
-Chen, S. (2017). [Beijing Multi-Site Air Quality](https://doi.org/10.24432/C5RK5G). UCI Machine Learning Repository. Datos bajo [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-
-Se incluyen los doce CSV originales de marzo de 2013 a febrero de 2017. Al cargar, EcoDisco convierte cada fila horaria en seis registros de contaminantes. Los valores `NA` se marcan como bajas para la demostración. Las mediciones originales permanecen en [datos/](datos/).
+## Datos
+Chen, S. (2017). Beijing Multi-Site Air Quality. UCI Machine Learning Repository.
+https://doi.org/10.24432/C5RK5G
+Licencia de los datos CC BY 4.0 https://creativecommons.org/licenses/by/4.0/
+Se incluyen los 12 CSV originales. La carga convierte seis campos de contaminantes por fila y marca las ausencias NA.

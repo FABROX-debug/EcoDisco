@@ -1,10 +1,5 @@
 import java.awt.*;
 import java.awt.event.*;
-import java.nio.file.*;
-import java.nio.channels.FileChannel;
-import java.time.*;
-import java.time.format.DateTimeFormatter;
-import java.util.Locale;
 import javax.swing.*;
 import javax.swing.table.*;
 import static javax.swing.BorderFactory.*;
@@ -12,9 +7,23 @@ import static javax.swing.BorderFactory.*;
 final class PanelEco {
     static final Color NAV=new Color(0x103440),VERDE=new Color(0x007863),FONDO=new Color(0xF1F5F6),
         GRIS=new Color(0x496470),LINEA=new Color(0xD7E3E5),ROJO=new Color(0xAB363D),BLANCO=Color.WHITE;
-    static final DateTimeFormatter FECHA=DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(java.time.format.ResolverStyle.STRICT);
+    static void abrir(EcoDisco app){SwingUtilities.invokeLater(()->new PanelEco(app).mostrar());}
     static Font fuente(int n,boolean b){return new Font("Segoe UI",b?1:0,n);}
-    static String num(long n){return String.format(Locale.US,"%,d",n).replace(',',' ');}
+    static String num(long n){
+        String s=""+n,r="";
+        for(int i=0;i<s.length();i++){
+            if(i>0&&(s.length()-i)%3==0)r+=" ";
+            r+=s.charAt(i);
+        }
+        return r;
+    }
+    static String bonita(String d){return d.substring(6)+"/"+d.substring(4,6)+"/"+d.substring(0,4);}
+    static String dos(int n){return (n<10?"0":"")+n;}
+    final long inicioSesion=System.nanoTime();
+    String reloj(){
+        long seg=(System.nanoTime()-inicioSesion)/1000000000L;
+        return dos((int)(seg/60))+":"+dos((int)(seg%60));
+    }
     static JLabel texto(String t,int n,Color c,boolean b){
         JLabel l=new JLabel(t);l.setFont(fuente(n,b));l.setForeground(c);return l;
     }
@@ -74,11 +83,11 @@ final class PanelEco {
         c.setPreferredSize(new Dimension(c.getPreferredSize().width+14,34));return c;
     }
     final EcoDisco app;
-    final JFrame f=new JFrame("EcoDisco  /  Monitor ambiental");
+    final JFrame f=new JFrame("EcoDisco  /  Monitor ambiental (manual)");
     final JPanel raiz=panel(new BorderLayout(0,14)),contenido=panel(new CardLayout()),entrada=panel(new CardLayout());
     final JTable lecturas=tabla("Estación","Fecha","Hora","Contaminante","Valor (µg/m³)","Posición"),
         estaciones=tabla("Estación","Activas","Bajas","Bytes"),
-        historial=tabla("Hora","Operación","Hilos","Tiempo total","Detalle");
+        historial=tabla("Min:seg","Operación","Hilos","Tiempo total","Detalle");
     final JComboBox<String> sitio=lista("Todas las estaciones"),campo=lista("Fecha","Hora","Contaminante","Valor (µg/m³)"),
         tipo=lista(Motor.tipos),hilos=lista("1","2","4","8");
     final JTextField fecha=new JTextField("01/03/2013"),valor=new JTextField("12,5");
@@ -95,7 +104,7 @@ final class PanelEco {
     final JButton[] nav=new JButton[4];
     boolean ocupado,listo;
     long inicio,total,bajas,bytes;
-    Path version;
+    Ruta version;
     String[] filtro={"*","fecha","20130301"};
     PanelEco(EcoDisco app){this.app=app;}
     void mostrar(){
@@ -134,7 +143,7 @@ final class PanelEco {
         f.setMinimumSize(new Dimension(930,620));f.setSize(1160,790);
         Rectangle screen=GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
         f.setSize(Math.min(1160,screen.width),Math.min(790,screen.height));f.setLocationRelativeTo(null);f.setVisible(true);
-        if(Files.exists(app.raiz.resolve("ACTUAL")))consultar(0);
+        if(app.puntero().existe())consultar(0);
         else estado.setText("Empieza con «Cargar datos» para importar las mediciones de las 12 estaciones.");
     }
     void ver(int k){
@@ -165,8 +174,8 @@ final class PanelEco {
         p.add(fila(texto("Pruebas de referencia",18,NAV,true),volumen,texto("registros   /   Mediana de 3 ejecuciones",14,GRIS,false)),BorderLayout.NORTH);
         JLabel graf=new JLabel("Sin gráfico disponible",SwingConstants.CENTER);
         Runnable pintar=()->{
-            var ruta=Path.of("resultados","grafico-"+volumen.getSelectedItem().toString().replace(" ","")+".png");
-            if(!Files.exists(ruta)||graf.getWidth()<20||graf.getHeight()<20)return;
+            var ruta=new Ruta("resultados").resolve("grafico-"+volumen.getSelectedItem().toString().replace(" ","")+".png");
+            if(!ruta.existe()||graf.getWidth()<20||graf.getHeight()<20)return;
             int w=Math.min(graf.getWidth(),(int)(graf.getHeight()*1660.0/600));
             graf.setIcon(new ImageIcon(new ImageIcon(ruta.toString()).getImage().getScaledInstance(w,-1,Image.SCALE_SMOOTH)));graf.setText("");
         };
@@ -201,10 +210,13 @@ final class PanelEco {
         int i=estaciones.getSelectedRow();if(i<0){aviso("Selecciona una estación en la tabla.");return;}
         sitio.setSelectedItem(estaciones.getValueAt(i,0));campo.setSelectedIndex(2);tipo.setSelectedIndex(0);ver(0);consultar(0);
     }
-    static String dia(String s){return LocalDate.parse(s.trim(),FECHA).format(DateTimeFormatter.BASIC_ISO_DATE);}
+    static String dia(String s){
+        String[] f=Texto.separar(s.trim(),'/');
+        if(f.length!=3||f[0].length()!=2||f[1].length()!=2)throw new IllegalArgumentException();
+        String r=f[2]+f[1]+f[0];Texto.fecha(r);return r;
+    }
     static String cantidad(String s){
         String v=s.trim().replace(',','.');
-        if(!v.matches("[0-9]{1,6}(\\.[0-9]{1,4})?"))throw new IllegalArgumentException();
         Motor.decimal(v);return v;
     }
     void consultar(long desde){
@@ -244,7 +256,7 @@ final class PanelEco {
         var horas=new JSpinner(new SpinnerNumberModel(8,0,23,1));var v=new JTextField();
         if(ed){
             est.setSelectedItem(lecturas.getValueAt(i,0));est.setEnabled(false);
-            d.setText(lecturas.getValueAt(i,1).toString());horas.setValue(Integer.parseInt(lecturas.getValueAt(i,2).toString().substring(0,2)));
+            d.setText(lecturas.getValueAt(i,1).toString());horas.setValue(Texto.entero(lecturas.getValueAt(i,2).toString().substring(0,2)));
             contaminante.setSelectedItem(lecturas.getValueAt(i,3));v.setText(lecturas.getValueAt(i,4).toString());
         }
         JPanel campos=panel(new GridLayout(5,2,12,9));
@@ -263,16 +275,14 @@ final class PanelEco {
     }
     void operar(String op,String... args){trabajo(op,0,args);}
     // Se lee una página bajo el mismo bloqueo que protege la publicación del motor.
-    record Vista(Path ruta,String[] meta,Object[][] filas,long total,long inicio){}
+    record Vista(Ruta ruta,String[] meta,Object[][] filas,long total,long inicio){}
     Vista leer(String[] q,long offset)throws Exception{
-        try(var canal=FileChannel.open(app.raiz.resolve("control.lock"),StandardOpenOption.CREATE,StandardOpenOption.WRITE);
-            var lock=canal.tryLock()){
-            if(lock==null)throw new java.io.IOException("Repositorio ocupado. Intenta de nuevo.");
-            Path p=app.actual();
-            String[] meta=Files.readAllLines(p.resolve("repositorio.meta")).toArray(String[]::new);
+        try(var bloqueo=app.raiz.bloquear()){
+            Ruta p=app.actual();
+            String[] meta=p.resolve("repositorio.meta").lineas();
             Object[][] filas=new Object[20][];int[] n={0};
-            Motor.Visita visita=(s,pos,r)->filas[n[0]++]=new Object[]{s,LocalDate.parse(""+r.dia(),DateTimeFormatter.BASIC_ISO_DATE).format(FECHA),
-                String.format("%02d:00",r.hora()),Motor.tipos[r.tipo()],r.texto(),""+pos};
+            Motor.Visita visita=(s,pos,r)->filas[n[0]++]=new Object[]{s,bonita(""+r.dia()),
+                dos(r.hora())+":00",Motor.tipos[r.tipo()],r.texto(),""+pos};
             long encontrados=Motor.pagina(p,q[0],q[1],q[2],offset,visita);
             if(offset>0&&encontrados<=offset){offset=0;Motor.pagina(p,q[0],q[1],q[2],0,visita);}
             return new Vista(p,meta,filas,encontrados,offset);
@@ -283,10 +293,10 @@ final class PanelEco {
         modelo(estaciones).setRowCount(0);modelo(lecturas).setRowCount(0);
         long activos=0;bajas=0;bytes=0;
         for(int i=1;i<v.meta.length;i++){
-            String[] a=v.meta[i].split(",");long x=Long.parseLong(a[1]),y=Long.parseLong(a[2]),z=Long.parseLong(a[3]);
+            String[] a=Texto.separar(v.meta[i],',');long x=Texto.natural(a[1]),y=Texto.natural(a[2]),z=Texto.natural(a[3]);
             activos+=x;bajas+=y;bytes+=z;modelo(estaciones).addRow(new Object[]{a[0],num(x),num(y),num(z)});
         }
-        cifras[0].setText(num(activos));cifras[1].setText(num(bajas));cifras[2].setText(String.format(Locale.FRANCE,"%.2f MB",bytes/1e6));cifras[3].setText(""+(v.meta.length-1));
+        cifras[0].setText(num(activos));cifras[1].setText(num(bajas));cifras[2].setText(Texto.fijo(bytes/1e6,2).replace('.',',')+" MB");cifras[3].setText(""+(v.meta.length-1));
         cifras[2].setToolTipText(num(bytes)+" bytes");
         for(Object[] row:v.filas)if(row!=null)modelo(lecturas).addRow(row);
         lecturas.scrollRectToVisible(new Rectangle(0,0,1,1));
@@ -296,7 +306,7 @@ final class PanelEco {
         if(ocupado)return;
         String titulo=switch(op){case "cargar"->"Carga";case "index"->"Indexación";case "pack"->"Compactación";
             case "alta"->"Alta";case "editar"->"Edición";case "baja"->"Baja";default->"Consulta";};
-        int h=Integer.parseInt(hilos.getSelectedItem().toString());
+        int h=Texto.entero(hilos.getSelectedItem().toString());
         ocupado=true;habilitar();estado.setText(titulo+" en curso…");
         long antes=bytes;String[] actual=filtro;
         new Thread(()->{
@@ -317,11 +327,11 @@ final class PanelEco {
                         refrescar(vista);filtro=consulta;
                         if(consulta!=actual){
                             sitio.setSelectedIndex(consulta[0].equals("*")?0:Motor.codigo(Motor.sitios,consulta[0])+1);
-                            campo.setSelectedIndex(0);fecha.setText(LocalDate.parse(consulta[2],DateTimeFormatter.BASIC_ISO_DATE).format(FECHA));ver(0);
+                            campo.setSelectedIndex(0);fecha.setText(bonita(consulta[2]));ver(0);
                         }
                         String resumen=op.equals("buscar")?num(total)+" coincidencias":info;
                         if(op.equals("pack"))resumen=num(antes-bytes)+" bytes liberados. "+resumen;
-                        modelo(historial).insertRow(0,new Object[]{LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm:ss")),titulo,op.equals("buscar")?"—":h,ms+" ms",resumen});
+                        modelo(historial).insertRow(0,new Object[]{reloj(),titulo,op.equals("buscar")?"—":h,ms+" ms",resumen});
                         estado.setText(titulo+" completada en "+ms+" ms   ·   "+resumen);
                         if(total==0&&op.equals("buscar"))estado.setText("Sin resultados. Prueba otra estación, fecha o concentración.");
                     }finally{ocupado=false;habilitar();}
@@ -337,4 +347,3 @@ final class PanelEco {
         },"interfaz-disco").start();
     }
 }
-
